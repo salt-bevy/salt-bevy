@@ -369,6 +369,13 @@ ssh vagrant@192.168.56.203 'ls /home'
 
 ##### Generic Windows VMs
 
+The default box, `salt-bevy/windows-2022`, is Windows Server 2022. Build it once on each host with
+`python3 packer/build_boxes.py --windows 2022` (see [packer/README.md](packer/README.md)),
+or define NODE_BOX to use another Windows box.
+
+The VM is bridged to your LAN, and the box has the well-known `vagrant` password, WinRM open, Windows Defender
+removed and Windows Update turned off. Use it only on a network you trust, and destroy it when you are done.
+
 Define `NODE_GUEST=windows` for every command which refers to the VM, not only for `up`,
 because Vagrant must use WinRM rather than ssh to reach it.
 ```

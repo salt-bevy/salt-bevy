@@ -89,7 +89,7 @@ NETWORK = "#{settings['vagrant_prefix']}"
 #
 # . v . v . Hyper-V settings . v . v .
 QUAIL22_BOX = "generic/ubuntu2204"  # Ubuntu 22.04, actively maintained; publishes virtualbox, vmware, hyperv, libvirt & qemu providers
-WINDOWS_GENERIC_BOX = "gusztavvargadr/windows-server-2022-standard"  # default for generic machines with NODE_GUEST=windows
+WINDOWS_GENERIC_BOX = "salt-bevy/windows-2022"  # self-built (packer/build_boxes.py --windows 2022); default for generic machines with NODE_GUEST=windows
 UBUNTU2404_BOX = "salt-bevy/ubuntu-24.04"  # self-built like DEFAULT_BOX (packer/build_boxes.py); salt24, master24, quail24
 # Hyper-V cannot create switches from Vagrant and ignores static private_network IPs, so we
 # bridge to an existing External Virtual Switch instead (create it first in Hyper-V Manager

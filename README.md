@@ -357,12 +357,30 @@ Other environment variables can be used to further define the operation of your 
 
 - **NODE_ADDRESS** (default=.2.200) the last two octets for the IP address of the machine's host-only network interface.
 - **NODE_MEMORY** (default=5000) the size of virtual memory to allocate for the VM.
-- **NODE_BOX** (default= Ubuntu LTS) the Vagrant Box definition for the VM.
+- **NODE_BOX** (default= Ubuntu LTS, or Windows Server 2022 for a Windows guest) the Vagrant Box definition for the VM.
+- **NODE_CPUS** (default= one less than half of the host's) the number of virtual CPUs.
+- **NODE_GUEST** (default= Linux) define as `windows` for a Windows VM. See below.
+- **NODE_GUI** (default=False) for a Windows VM on VirtualBox, "True" opens its graphic window.
 ```
 GENERIC=True NODE_ADDRESS=.56.203 NODE_MEMORY=10000 NODE_BOX=ubuntu/jammy64 vagrant up anothername
 generic=t vagrant ssh anothername
 ssh vagrant@192.168.56.203 'ls /home'
 ```
+
+##### Generic Windows VMs
+
+Define `NODE_GUEST=windows` for every command which refers to the VM, not only for `up`,
+because Vagrant must use WinRM rather than ssh to reach it.
+```
+export GENERIC=True NODE_GUEST=windows NODE_CPUS=4 NODE_MEMORY=8192
+VAGRANT_SALT=true vagrant up wintest
+vagrant winrm wintest --elevated --command "salt-call --local state.apply windows.install_chocolatey"
+vagrant destroy wintest
+```
+The VM gets its own copy of `bevy_srv/salt` and `bevy_srv/pillar`, in `C:\srv`, and runs without a Salt master.
+Use `vagrant provision wintest` to copy them again after a change.
+It works with VirtualBox, and with Hyper-V if you add `--provider=hyperv` after the machine name.
+Hyper-V ignores NODE_ADDRESS.
 
 The `vgr` and `vgr.bat` script commands are provided for convenience in controlling "generic" VMs
 from the command line.

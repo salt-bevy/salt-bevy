@@ -66,6 +66,8 @@ def main(argv):
     if len(argv) > 1 and argv[1] == "generic":
         if os.environ.get("NODE_BOX"):
             return  # an explicit box was given -- not one of ours, let Vagrant handle it
+        if os.environ.get("NODE_GUEST", "").lower().startswith("win"):
+            return  # Windows guests default to a public box
         version = SELF_BUILT_MACHINE_VERSIONS[""]
     else:
         machine = argv[1] if len(argv) > 1 else ""

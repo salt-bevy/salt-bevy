@@ -385,7 +385,9 @@ vagrant winrm wintest --elevated --command "salt-call --local state.apply window
 vagrant destroy wintest
 ```
 The VM gets its own copy of `bevy_srv/salt` and `bevy_srv/pillar`, in `C:\srv`, and runs without a Salt master.
-Use `vagrant provision wintest` to copy them again after a change.
+Use `vagrant provision wintest` to copy the states again after a change.
+It gets a minimal `01_bevy_settings.sls` pillar (user `vagrant`), not the host's, which can hold passwords.
+Salt is installed but no highstate is run: apply the states you want, as shown above.
 It works with VirtualBox, and with Hyper-V if you add `--provider=hyperv` after the machine name.
 Hyper-V ignores NODE_ADDRESS.
 

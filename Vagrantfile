@@ -477,9 +477,9 @@ Vagrant.configure(2) do |config|  # the literal "2" is required.
         quail_config.vm.communicator = "winrm"
         quail_config.vm.boot_timeout = 900
         quail_config.vm.graceful_halt_timeout = 90
-        quail_config.vm.provision "shell", inline: "New-Item C:\\salt\\conf\\minion.d -ItemType Directory -Force | Out-Null"
         if settings.has_key?('WINDOWS_GUEST_CONFIG_FILE') and File.exist?(settings['WINDOWS_GUEST_CONFIG_FILE'])
-          quail_config.vm.provision "file", source: settings['WINDOWS_GUEST_CONFIG_FILE'], destination: "c:\\salt\\conf\\minion.d\\00_bevy_boot.conf"
+          quail_config.vm.provision "file", source: settings['WINDOWS_GUEST_CONFIG_FILE'],
+                                    destination: "C:\\tmp\\00_bevy_boot.conf", run: "always"
         end
         # Give the guest its own copy of this repo's states, so it can apply them without a master.
         quail_config.vm.provision "file", source: File.join(__dir__, 'bevy_srv', 'salt'),
@@ -491,6 +491,19 @@ Vagrant.configure(2) do |config|  # the literal "2" is required.
           Copy-Item -Path C:\\tmp\\bevy_srv_salt\\* -Destination C:\\srv\\salt -Recurse -Force
           Copy-Item -Path C:\\tmp\\bevy_srv_pillar\\* -Destination C:\\srv\\pillar -Recurse -Force
           Remove-Item -Recurse -Force C:\\tmp\\bevy_srv_salt, C:\\tmp\\bevy_srv_pillar
+          # The pillar top file needs 01_bevy_settings. Do not copy the host's real one: it can
+          # hold passwords, and the password of this machine is public.
+          if (-not (Test-Path C:\\srv\\pillar\\01_bevy_settings.sls)) {
+            @"
+bevy: #{BEVY}
+my_windows_user: vagrant
+my_linux_user: vagrant
+"@ | Set-Content -Path C:\\srv\\pillar\\01_bevy_settings.sls
+          }
+          # where the current Salt installer keeps its settings; it no longer reads C:\\salt\\conf
+          $minion_d = "$env:ProgramData\\Salt Project\\Salt\\conf\\minion.d"
+          New-Item -ItemType Directory -Force -Path $minion_d | Out-Null
+          if (Test-Path C:\\tmp\\00_bevy_boot.conf) { Move-Item C:\\tmp\\00_bevy_boot.conf $minion_d -Force }
           @"
 file_client: local
 file_roots:
@@ -499,7 +512,7 @@ file_roots:
 pillar_roots:
   base:
     - C:\\srv\\pillar
-"@ | Set-Content -Path C:\\salt\\conf\\minion.d\\01_bevy_srv.conf
+"@ | Set-Content -Path "$minion_d\\01_bevy_srv.conf"
         SHELL
         if ENV.key?("VAGRANT_SALT")
           quail_config.vm.provision :salt do |salt|  # salt_cloud cannot push Windows salt
@@ -508,7 +521,7 @@ pillar_roots:
             salt.bootstrap_script = WINDOWS_SALT_BOOTSTRAP_SCRIPT
             salt.verbose = true
             salt.colorize = true
-            salt.run_highstate = default_run_highstate
+            salt.run_highstate = false  # our top.sls sets up members of a bevy, not test machines
             salt.masterless = true
             if settings.has_key?('GUEST_MINION_CONFIG_FILE') and File.exist?(settings['GUEST_MINION_CONFIG_FILE'])
               salt.minion_config = settings['GUEST_MINION_CONFIG_FILE']

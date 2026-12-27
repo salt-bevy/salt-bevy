@@ -49,7 +49,7 @@ PROVIDER_SOURCES = {
 # What to tell the user to expect from each build
 BUILD_NOTES = {
     "ubuntu": "downloads the install ISO and runs an unattended install -- expect 20-40 minutes",
-    "windows": "downloads a 5 GB evaluation ISO, installs Windows and its updates -- expect an hour or more",
+    "windows": "downloads a 5 GB evaluation ISO, installs Windows and some updates -- expect about 2 hours",
 }
 
 # bento's default VBoxManage customizations for x86_64 (Linux and Windows alike), minus the
@@ -149,6 +149,12 @@ def build_one(os_name, version, provider, switch_name, keep_on_error=False):
         # bento's own choice for Windows.
         args.append("-var=vbox_hard_drive_interface=sata")
         args.append("-var=vbox_iso_interface=sata")
+    if provider == "virtualbox" and os_name == "windows":
+        # "Press any key to boot from CD" shows from about 3 to 8 seconds after power-on; bento
+        # presses its keys at 10, which leaves the VM in the firmware menu until WinRM times
+        # out. Press the space bar every second from the start instead: Setup ignores extra ones.
+        args.append("-var=vbox_boot_wait=1s")
+        args.append("-var=vbox_boot_command={}".format(json.dumps(["<spacebar><wait1>"] * 12)))
     if provider == "hyperv":
         args.append("-var=hyperv_switch_name={}".format(switch_name))
     if provider == "hyperv" and os_name == "ubuntu":

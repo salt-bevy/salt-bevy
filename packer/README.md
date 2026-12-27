@@ -69,7 +69,7 @@ The downloaded install ISOs stay in `.bento/` (Packer's cache).
 
 `--windows 2022` builds `salt-bevy/windows-2022`, the default box for `generic`
 machines with `NODE_GUEST=windows`. bento also has templates for 2016, 2019 and 2025.
-The build downloads Microsoft's evaluation ISO (5 GB). Evaluation copies expire
+The build downloads Microsoft's evaluation ISO (5 GB) and takes about 2 hours. Evaluation copies expire
 (normally after 180 days), so rebuild the box when that happens. bento's
 scripts leave out cumulative updates, remove Windows Defender and turn off UAC and
 Windows Update, so the box is for throwaway test VMs only.

@@ -12,6 +12,7 @@
 #
 {% set user = salt['pillar.get']('my_windows_user', '') %}
 {% set uv = 'C:/ProgramData/chocolatey/bin/uv.exe' %}
+{% set script = 'C:/ProgramData/salt-bevy/uv_pythoncore.py' %}
 {% set ci_pythons = ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14', '3.15', '3.13t', '3.14t', '3.15t',
                      '3.9-x86', '3.10-x86', '3.11-x86', '3.12-x86', '3.13-x86', '3.14-x86', '3.15-x86',
                      '3.13t-x86', '3.14t-x86', '3.15t-x86'] %}
@@ -35,6 +36,11 @@ uv:
     - require:
       - install_chocolatey
 
+{{ script }}:
+  file.managed:
+    - source: salt://developer/files/uv_pythoncore.py
+    - makedirs: True
+
 {% for python in salt['pillar.get']('uv_pythons', ci_pythons) %}
 {# uv's full name for it: a short one like "3.14" can also match a 32 bit or non-uv Python #}
 {% set version = (python | string).replace('-x86', '') %}
@@ -48,6 +54,17 @@ uv_python_{{ python }}:
     - unless: '{{ uv }} python find --managed-python --no-python-downloads {{ key }}'
     - require:
       - uv
+{% if version.rstrip('t').split('.')[1] | int < 11 %}
+{# so that COM can start it inside another program: see the script #}
+uv_pythoncore_{{ python }}:
+  cmd.run:
+    - name: '{{ uv }} run --no-project --managed-python --python {{ key }} {{ script }}'
+    - runas: {{ user }}
+    - unless: '{{ uv }} run --no-project --managed-python --python {{ key }} {{ script }} --check'
+    - require:
+      - file: {{ script }}
+      - uv_python_{{ python }}
+{% endif %}
 {% endfor %}
 {% endif %} {# Windows and user #}
 ...

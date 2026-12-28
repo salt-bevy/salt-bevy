@@ -5,5 +5,6 @@
 install_chocolatey:
   cmd.run:
     - name: salt-call chocolatey.bootstrap
-    - unless: choco list --lo --noop
+    # Chocolatey 2 removed `choco list --lo`; any choco command shows it is installed.
+    - unless: choco --version
 ...

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Pre-flight check invoked by vgr.bat/vgr before every Vagrant command: if the
-target machine needs one of this repo's self-built "salt-bevy/ubuntu-*"
+target machine needs one of this repo's self-built "salt-bevy/*"
 boxes (see packer/README.md) and it isn't registered yet for the provider
 that's about to be used, build it now via packer/build_boxes.py instead of
 letting "vagrant up" fail with "box could not be found". This is what lets
@@ -37,6 +37,8 @@ SELF_BUILT_MACHINE_VERSIONS = {
     "quail24": "24.04",
 }
 
+WINDOWS_GENERIC_VERSION = "2022"  # generic with NODE_GUEST=windows: the Vagrantfile's WINDOWS_GENERIC_BOX
+
 COMMANDS_THAT_NEED_THE_BOX = {"up", "reload", "provision"}
 
 BOX_LIST_LINE_RE = re.compile(r'^(\S+)\s+\((\w+),')
@@ -63,10 +65,15 @@ def main(argv):
     if command not in COMMANDS_THAT_NEED_THE_BOX:
         return
 
+    os_name, version_option = "ubuntu", "--versions"
     if len(argv) > 1 and argv[1] == "generic":
         if os.environ.get("NODE_BOX"):
             return  # an explicit box was given -- not one of ours, let Vagrant handle it
-        version = SELF_BUILT_MACHINE_VERSIONS[""]
+        if os.environ.get("NODE_GUEST", "").lower().startswith("win"):
+            os_name, version_option = "windows", "--windows"
+            version = WINDOWS_GENERIC_VERSION
+        else:
+            version = SELF_BUILT_MACHINE_VERSIONS[""]
     else:
         machine = argv[1] if len(argv) > 1 else ""
         if machine not in SELF_BUILT_MACHINE_VERSIONS:
@@ -89,14 +96,14 @@ def main(argv):
     if not provider:
         return  # can't tell which provider will actually be used -- skip the check
 
-    box_name = "salt-bevy/ubuntu-{}".format(version)
+    box_name = "salt-bevy/{}-{}".format(os_name, version)
     registered = registered_boxes_for(provider)
     if registered is None or box_name in registered:
         return  # already have it, or couldn't check -- don't block the real command over it
 
     print('\n(box "{}" isn\'t built yet for {} -- building it now via packer/build_boxes.py...)\n'.format(
         box_name, provider))
-    subprocess.run([sys.executable, str(BUILD_BOXES), "--versions", version, "--providers", provider])
+    subprocess.run([sys.executable, str(BUILD_BOXES), version_option, version, "--providers", provider])
 
 
 if __name__ == "__main__":

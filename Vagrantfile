@@ -89,6 +89,7 @@ NETWORK = "#{settings['vagrant_prefix']}"
 #
 # . v . v . Hyper-V settings . v . v .
 QUAIL22_BOX = "generic/ubuntu2204"  # Ubuntu 22.04, actively maintained; publishes virtualbox, vmware, hyperv, libvirt & qemu providers
+WINDOWS_GENERIC_BOX = "salt-bevy/windows-2022"  # self-built (packer/build_boxes.py --windows 2022); default for generic machines with NODE_GUEST=windows
 UBUNTU2404_BOX = "salt-bevy/ubuntu-24.04"  # self-built like DEFAULT_BOX (packer/build_boxes.py); salt24, master24, quail24
 # Hyper-V cannot create switches from Vagrant and ignores static private_network IPs, so we
 # bridge to an existing External Virtual Switch instead (create it first in Hyper-V Manager
@@ -128,11 +129,15 @@ end
 max_cpus = Etc.nprocessors / 2 - 1
 max_cpus = 1 if max_cpus < 1
 
+# is this command for a "generic" machine (see its definition below), and is that a Windows one?
+generic = (ENV["GENERIC"] || ENV["generic"] || "").downcase.start_with?("t")
+generic_windows = (generic and (ENV["NODE_GUEST"] || "").downcase.start_with?("win"))
+
 Vagrant.configure(2) do |config|  # the literal "2" is required.
 
    config.ssh.forward_agent = true
 
-  unless vagrant_object.start_with? 'win'
+  unless vagrant_object.start_with? 'win' or generic_windows
     config.vm.provision "shell", inline: "ifconfig || ip addr", run: "always"  # what did we get?
   end
 
@@ -417,9 +422,10 @@ Vagrant.configure(2) do |config|  # the literal "2" is required.
 # . generic=t ./vgr up somename
 # . Define the network address and VM memory size like:
 # . GENERIC=True NODE_ADDRESS=.56.203 NODE_MEMORY=10000 NODE_BOX=ubuntu/jammy64 ./vgr up somename
+# . For a Windows machine, also define NODE_GUEST=windows (for every vagrant command, not only "up"):
+# . GENERIC=True NODE_GUEST=windows NODE_CPUS=4 NODE_MEMORY=8192 vagrant up somename
 #
-  generic = ENV["GENERIC"] || ENV['generic']
-  if generic and generic.downcase.chars.first == "t" then
+  if generic then
     if vagrant_object == "" and vagrant_command == "up" then
       puts "ERROR: You must specify a new machine id when environment variable GENERIC=True."
       raise "Command Line Error triggered."
@@ -427,37 +433,116 @@ Vagrant.configure(2) do |config|  # the literal "2" is required.
     node_id = vagrant_object
     node_address = ENV.fetch("NODE_ADDRESS", ".56.200")
     node_memory = ENV.fetch("NODE_MEMORY", "5000")
-    node_box = ENV.fetch("NODE_BOX", DEFAULT_BOX)
+    node_box = ENV.fetch("NODE_BOX", generic_windows ? WINDOWS_GENERIC_BOX : DEFAULT_BOX)
+    node_cpus = ENV.fetch("NODE_CPUS", max_cpus).to_i
     config.vm.define node_id, autostart: false do |quail_config|
       quail_config.vm.box = node_box
-      quail_config.vm.hostname = node_id # + DOMAIN
-      quail_config.vm.network "private_network", ip: NETWORK + node_address
+      quail_config.vm.hostname = node_id unless generic_windows  # setting it makes Windows restart
+      on_hyperv = (generic_windows and ACTIVE_PROVIDER == "hyperv")
+      quail_config.vm.network "private_network", ip: NETWORK + node_address unless on_hyperv
       if vagrant_command == "up"
-        puts "generic box=#{node_box} memory=#{node_memory}"
-        puts "Starting #{node_id} at #{NETWORK}#{node_address} #{as_minion}...\n."
+        puts "generic box=#{node_box} memory=#{node_memory} cpus=#{node_cpus}"
+        if on_hyperv
+          puts "Starting #{node_id} under Hyper-V, bridged to switch '#{HYPERV_SWITCH}'...\n."
+        else
+          puts "Starting #{node_id} at #{NETWORK}#{node_address} #{as_minion}...\n."
+        end
       end
-      quail_config.vm.network "public_network", bridge: interface_guesses
+      quail_config.vm.network "public_network", bridge: on_hyperv ? HYPERV_SWITCH : interface_guesses
       quail_config.vm.provider "virtualbox" do |v|
           v.name = BEVY + '_' + node_id  # ! N.O.T.E.: name must be unique
           v.memory = node_memory.to_i    # memory size for the virtual box
-          v.cpus = max_cpus
+          v.cpus = node_cpus
           v.linked_clone = true # make a soft copy of the base Vagrant box
           v.customize ["modifyvm", :id, "--natnet1", NETWORK + ".62.0/27"]  # do not use 10.0 network for NAT
           v.customize ["modifyvm", :id, "--natdnshostresolver1", "on"]  # use host's DNS resolver
       end
-      script = "mkdir -p /etc/salt/minion.d\n"
-      script += "chown -R vagrant:staff /etc/salt/minion.d\n"
-      script += "chmod -R 775 /etc/salt/minion.d\n"
-      quail_config.vm.provision "shell", inline: script
-      if ENV.key?("VAGRANT_SALT")
-        quail_config.vm.provision :salt do |salt|
-           salt.verbose = true
-           salt.bootstrap_options = "-A #{settings['master_vagrant_ip']} -i #{node_id} -F -P #{SALT_BOOTSTRAP_ARGUMENTS}"
-           salt.run_highstate = default_run_highstate
-           salt.masterless = true
-           if settings.has_key?('GUEST_MINION_CONFIG_FILE') and File.exist?(settings['GUEST_MINION_CONFIG_FILE'])
-             salt.minion_config = settings['GUEST_MINION_CONFIG_FILE']
-           end
+      if generic_windows
+        # Same methods as win10 and win11 below: see their comments.
+        quail_config.vm.provider "virtualbox" do |v|
+          v.gui = ENV.fetch("NODE_GUI", "f").downcase.start_with?("t")  # turn on the graphic window
+          v.customize ["modifyvm", :id, "--vram", "27"]  # enough video memory for full screen
+        end
+        quail_config.vm.provider "hyperv" do |v|
+          v.vmname = BEVY + '_' + node_id  # ! N.O.T.E.: name must be unique
+          v.memory = node_memory.to_i
+          v.maxmemory = node_memory.to_i  # see quail22's maxmemory comment
+          v.cpus = node_cpus
+          v.linked_clone = true # use a differencing disk instead of a full copy
+        end
+        ["/vagrant", "/salt_bevy", "/projects", "/srv/pillar"].each do |folder|
+          quail_config.vm.synced_folder ".", folder, disabled: true
+        end
+        quail_config.vm.guest = :windows
+        quail_config.vm.communicator = "winrm"
+        quail_config.vm.boot_timeout = 900
+        quail_config.vm.graceful_halt_timeout = 90
+        if settings.has_key?('WINDOWS_GUEST_CONFIG_FILE') and File.exist?(settings['WINDOWS_GUEST_CONFIG_FILE'])
+          quail_config.vm.provision "file", source: settings['WINDOWS_GUEST_CONFIG_FILE'],
+                                    destination: "C:\\tmp\\00_bevy_boot.conf", run: "always"
+        end
+        # Give the guest its own copy of this repo's states, so it can apply them without a master.
+        quail_config.vm.provision "file", source: File.join(__dir__, 'bevy_srv', 'salt'),
+                                  destination: "C:\\tmp\\bevy_srv_salt", run: "always"
+        quail_config.vm.provision "file", source: File.join(__dir__, 'bevy_srv', 'pillar'),
+                                  destination: "C:\\tmp\\bevy_srv_pillar", run: "always"
+        quail_config.vm.provision "shell", run: "always", inline: <<-SHELL
+          New-Item -ItemType Directory -Force -Path C:\\srv\\salt, C:\\srv\\pillar | Out-Null
+          Copy-Item -Path C:\\tmp\\bevy_srv_salt\\* -Destination C:\\srv\\salt -Recurse -Force
+          Copy-Item -Path C:\\tmp\\bevy_srv_pillar\\* -Destination C:\\srv\\pillar -Recurse -Force
+          Remove-Item -Recurse -Force C:\\tmp\\bevy_srv_salt, C:\\tmp\\bevy_srv_pillar
+          # The pillar top file needs 01_bevy_settings. Do not copy the host's real one: it can
+          # hold passwords, and the password of this machine is public.
+          if (-not (Test-Path C:\\srv\\pillar\\01_bevy_settings.sls)) {
+            @"
+bevy: #{BEVY}
+my_windows_user: vagrant
+my_linux_user: vagrant
+"@ | Set-Content -Path C:\\srv\\pillar\\01_bevy_settings.sls
+          }
+          # where the current Salt installer keeps its settings; it no longer reads C:\\salt\\conf
+          $minion_d = "$env:ProgramData\\Salt Project\\Salt\\conf\\minion.d"
+          New-Item -ItemType Directory -Force -Path $minion_d | Out-Null
+          if (Test-Path C:\\tmp\\00_bevy_boot.conf) { Move-Item C:\\tmp\\00_bevy_boot.conf $minion_d -Force }
+          @"
+file_client: local
+file_roots:
+  base:
+    - C:\\srv\\salt
+pillar_roots:
+  base:
+    - C:\\srv\\pillar
+"@ | Set-Content -Path "$minion_d\\01_bevy_srv.conf"
+        SHELL
+        if ENV.key?("VAGRANT_SALT")
+          quail_config.vm.provision :salt do |salt|  # salt_cloud cannot push Windows salt
+            salt.minion_id = node_id
+            salt.master_id = "#{settings['master_vagrant_ip']}"
+            salt.bootstrap_script = WINDOWS_SALT_BOOTSTRAP_SCRIPT
+            salt.verbose = true
+            salt.colorize = true
+            salt.run_highstate = false  # our top.sls sets up members of a bevy, not test machines
+            salt.masterless = true
+            if settings.has_key?('GUEST_MINION_CONFIG_FILE') and File.exist?(settings['GUEST_MINION_CONFIG_FILE'])
+              salt.minion_config = settings['GUEST_MINION_CONFIG_FILE']
+            end
+          end
+        end
+      else  # not Windows
+        script = "mkdir -p /etc/salt/minion.d\n"
+        script += "chown -R vagrant:staff /etc/salt/minion.d\n"
+        script += "chmod -R 775 /etc/salt/minion.d\n"
+        quail_config.vm.provision "shell", inline: script
+        if ENV.key?("VAGRANT_SALT")
+          quail_config.vm.provision :salt do |salt|
+             salt.verbose = true
+             salt.bootstrap_options = "-A #{settings['master_vagrant_ip']} -i #{node_id} -F -P #{SALT_BOOTSTRAP_ARGUMENTS}"
+             salt.run_highstate = default_run_highstate
+             salt.masterless = true
+             if settings.has_key?('GUEST_MINION_CONFIG_FILE') and File.exist?(settings['GUEST_MINION_CONFIG_FILE'])
+               salt.minion_config = settings['GUEST_MINION_CONFIG_FILE']
+             end
+          end
         end
       end
     end

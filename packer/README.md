@@ -1,4 +1,4 @@
-# Self-built Ubuntu boxes
+# Self-built Ubuntu and Windows Server boxes
 
 HashiCorp is retiring HCP Vagrant (the successor to Vagrant Cloud): new box
 creation stops 2026-10-01, and existing box downloads are decommissioned
@@ -50,6 +50,7 @@ cd packer
 python build_boxes.py                        REM detected providers, Ubuntu 24.04 + 26.04
 python build_boxes.py --versions 26.04
 python build_boxes.py --providers hyperv virtualbox
+python build_boxes.py --windows 2022         REM Windows Server 2022, no Ubuntu
 ```
 
 Each (version, provider) build downloads the official Ubuntu Server ISO
@@ -64,9 +65,18 @@ Finished `.box` files are kept in the repo's top-level `boxes/` directory
 the build, or delete it to reclaim the space once Vagrant has registered it.
 The downloaded install ISOs stay in `.bento/` (Packer's cache).
 
+### Windows Server
+
+`--windows 2022` builds `salt-bevy/windows-2022`, the default box for `generic`
+machines with `NODE_GUEST=windows`. bento also has templates for 2016, 2019 and 2025.
+The build downloads Microsoft's evaluation ISO (5 GB) and takes about 2 hours. Evaluation copies expire
+(normally after 180 days), so rebuild the box when that happens. bento's
+scripts leave out cumulative updates, remove Windows Defender and turn off UAC and
+Windows Update, so the box is for throwaway test VMs only.
+
 ## Why not the other boxes too?
 
-The Windows and macOS machines in the Vagrantfile (`win7`, `win10`, `win12`,
+The other Windows machines and the macOS machines in the Vagrantfile (`win7`, `win10`, `win12`,
 `win16`, `win19`, `mac13`) are a different problem: they're 5-15GB each
 (too large to casually rebuild on every clone), and macOS boxes can't be
 legally redistributed off Apple hardware regardless of where they're hosted.

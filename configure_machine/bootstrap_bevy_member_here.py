@@ -1172,6 +1172,12 @@ if __name__ == '__main__':
                                 platform.system() not in ['Windows', 'Darwin']  # TODO: figure out how to run 2nd minion on Windows
         else:
             ask_second_minion = False
+        # my_master_url is the main minion's master. A second minion's master is kept in
+        # second_master_url instead, so it can never become the main minion's master.
+        # Before 2026-12-27 it was stored in my_master_url: move it.
+        if (my_settings.get('additional_minion_tag') or '') not in ['', 'None', 'none'] \
+                and 'second_master_url' not in my_settings and 'my_master_url' in my_settings:
+            my_settings['second_master_url'] = my_settings.pop('my_master_url')
         second_minion_id = my_settings.setdefault('second_minion_id', 'None')
         historic_second_minion = second_minion_id.lower() not in ['none', '']
         if interactive and (ask_second_minion or historic_second_minion):
@@ -1231,7 +1237,9 @@ if __name__ == '__main__':
         else:  # not making a master, make a minion
             default = settings.get('master_vagrant_ip', '') if my_settings['master_host'] else \
                                                 settings.get('master_external_ip', '')
-            my_master_url = my_settings.get('my_master_url', default)
+            # the second minion's master never goes in my_master_url (see above)
+            master_url_key = 'second_master_url' if two else 'my_master_url'
+            my_master_url = my_settings.get(master_url_key, default)
             while interactive:  # loop until user says okay
                 print('Checking {} for bevy master{} address validity...'.format(my_master_url, two))
                 try:  # look up the address we have, and see if it appears good
@@ -1243,7 +1251,7 @@ if __name__ == '__main__':
                     print('Your master URL {} translates to {} '.format(my_master_url, ip_[0][4][0]))
                     okay = input("Use {} as this machine's bevy master address? [Y/n]:".format(my_master_url))
                     if affirmative(okay, True):
-                        my_settings['my_master_url'] = my_master_url
+                        my_settings[master_url_key] = my_master_url
                         if my_settings['vm_host'] and my_master_url != settings['master_vagrant_ip']:
                             if affirmative(input("Also use {} as master address for other Vagrant VMs? [Y/n]:"
                                                          .format(my_master_url)), True):
